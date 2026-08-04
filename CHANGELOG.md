@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.0] - 2026-08-04
+
+### Added
+
+- `:value` now resolves through a non-interpolated `TemplateLiteral` (e.g. `` `1.2.3` ``) the same way it already does for a string `Literal` (e.g. `"1.2.3"`), returning the cooked value of its single quasi. Some bundlers/minifiers emit one in place of the other with no functional difference, so queries that only checked for a plain `Literal` were silently missing matches on template-literal output. Applies wherever `:value` is read, including through `$:`/`$$:` resolution — no query changes needed to pick up either shape.
+
 ## [3.1.0] - 2026-08-04
 
 ### Added

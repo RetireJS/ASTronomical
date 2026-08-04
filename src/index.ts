@@ -17,6 +17,7 @@ import {
   isUpdateExpression,
   isVariableDeclaration,
   isVariableDeclarator,
+  staticTemplateLiteralValue,
 } from "./nodeutils";
 import { ESTree } from "meriyah";
 import { isDefined, toArray } from "./utils";
@@ -963,6 +964,10 @@ export default function createTraverser() {
       }
       return result;
     }
+    if (key === "value") {
+      const templateValue = staticTemplateLiteralValue(node);
+      if (templateValue != undefined) return [templateValue];
+    }
     return [];
   }
   function getPrimitiveChildrenOrNodePaths(key: string, path: NodePath): Array<PrimitiveValue | NodePath> {
@@ -979,6 +984,10 @@ export default function createTraverser() {
       } else if (r != undefined) {
         return [isPrimitive(r) ? r : createNodePath(r as ASTNode, key, key, path.scopeId, path.functionScopeId, path)];
       }
+    }
+    if (key === "value") {
+      const templateValue = staticTemplateLiteralValue(path.node);
+      if (templateValue != undefined) return [templateValue];
     }
     return [];
   }

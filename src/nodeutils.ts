@@ -13,6 +13,22 @@ export const isLiteral = (candidate: unknown): candidate is ESTree.Literal => {
   return isNode(candidate) && candidate.type === "Literal";
 };
 
+export const isTemplateLiteral = (candidate: unknown): candidate is ESTree.TemplateLiteral => {
+  return isNode(candidate) && candidate.type === "TemplateLiteral";
+};
+
+// A template literal with no interpolated expressions is semantically just a
+// string (bundlers/minifiers sometimes emit `1.2.3` in place of "1.2.3", or
+// vice versa, with no functional difference). Expose its cooked string so
+// that ":value" queries work the same regardless of which shape a given
+// build produced, instead of requiring every query to be duplicated once
+// per literal style.
+export const staticTemplateLiteralValue = (candidate: unknown): string | undefined => {
+  if (!isTemplateLiteral(candidate)) return undefined;
+  if (candidate.expressions.length !== 0 || candidate.quasis.length !== 1) return undefined;
+  return candidate.quasis[0].value.cooked ?? undefined;
+};
+
 export const isPrimitive = (value: unknown): value is PrimitiveValue => {
   return typeof value == "string" || typeof value == "number" || typeof value == "boolean";
 };
