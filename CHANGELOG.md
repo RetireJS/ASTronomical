@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.1.0] - 2026-08-04
+
+### Added
+
+- Depth-bounded descendant selectors: `//{n}Type`, `//{n,m}Type`, `//{n,}Type` and `//{,m}Type` limit how many steps down a `//` selector will match, including on attribute descendants (`//{n,m}:name`)
+
 ## [3.0.7] - 2026-06-11
 
 ### Performance upgrades
@@ -11,8 +17,6 @@
 - Skip the binding-registration call for already-registered subtrees and avoid wrapper-array allocations in the binding pass
 - Gate debug-only statistics counters that did a hash write per created path
 - ~10% faster on the retire.js detection suite; retained heap during a query on large files reduced by more than half
-
-
 
 ### Performance upgrades
 

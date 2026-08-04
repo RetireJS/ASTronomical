@@ -18,13 +18,13 @@ work targets the per-node traversal cost rather than parsing.
 
 ## Configuration (env vars)
 
-| Var            | Default                                              | Meaning                                   |
-| -------------- | ---------------------------------------------------- | ----------------------------------------- |
-| `ASTRO_QUERIES`| `../retire.js/repository/jsrepository-ast.js`        | CommonJS module exporting `{ queries }`   |
-| `ASTRO_CORPUS` | `../retire.js/repository/tmp`                        | Directory of `.js` files to scan          |
-| `ASTRO_TOPN`   | `12`                                                 | Scan the N largest matching files         |
-| `ASTRO_MINSIZE`| `500000`                                             | Ignore files smaller than this many bytes |
-| `ASTRO_REPEAT` | `1`                                                  | Repeat each file N times (averaged)       |
+| Var             | Default                                       | Meaning                                   |
+| --------------- | --------------------------------------------- | ----------------------------------------- |
+| `ASTRO_QUERIES` | `../retire.js/repository/jsrepository-ast.js` | CommonJS module exporting `{ queries }`   |
+| `ASTRO_CORPUS`  | `../retire.js/repository/tmp`                 | Directory of `.js` files to scan          |
+| `ASTRO_TOPN`    | `12`                                          | Scan the N largest matching files         |
+| `ASTRO_MINSIZE` | `500000`                                      | Ignore files smaller than this many bytes |
+| `ASTRO_REPEAT`  | `1`                                           | Repeat each file N times (averaged)       |
 
 The defaults assume a sibling `../retire.js` checkout (its `repository/tmp` is
 populated by running `node repository/test-detection.js`). If the query set or

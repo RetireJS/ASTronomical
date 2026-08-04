@@ -23,12 +23,14 @@ Consumers import from `lib/`, not `src/` — always run `npm run build` before t
 **Purpose:** `query(code, query)` and `multiQuery(code, namedQueries)` parse JavaScript source and run a compact XPath-inspired query language over the resulting AST.
 
 **Execution flow:**
+
 1. `parseSource` (in `src/index.ts`) parses JS via `meriyah` — tries `module: true`, falls back to `module: false, webcompat: true`.
 2. `createTraverser()` walks the AST once, building `NodePath` wrappers (via `createNodePath`, backed by a WeakMap) and registering scopes/bindings.
 3. The query string is tokenized and parsed by `src/parseQuery.ts` into a tree of `QNode`s.
 4. `createQuerier()` evaluates QNodes against NodePaths, memoizing subquery results by `(QNode, NodePath)` pair.
 
 **Key source files:**
+
 - [src/index.ts](src/index.ts) — traversal, binding registration (`registerBindings`, `getBinding`), querier, built-in `functions` map (`join`, `concat`, `first`, `nthchild`), public API
 - [src/parseQuery.ts](src/parseQuery.ts) — tokenizer and parser for the query DSL; defines `AvailableFunction` type
 - [src/nodeutils.ts](src/nodeutils.ts) — `VISITOR_KEYS`, type predicates (`isIdentifier`, `isScopable`, etc.), `NodePath` helpers
@@ -39,6 +41,7 @@ Consumers import from `lib/`, not `src/` — always run `npm run build` before t
 ## Key conventions
 
 **Adding a query language function** (e.g. `/fn:uppercase(sel)`):
+
 1. Add implementation to the `functions` map in `src/index.ts`.
 2. The `AvailableFunction` type in `parseQuery.ts` is derived from `typeof functions` — no manual update needed unless you change the type structure.
 3. Add tests in `tests/`.
@@ -46,6 +49,7 @@ Consumers import from `lib/`, not `src/` — always run `npm run build` before t
 **Bindings and scopes:** Scope IDs are stored on AST nodes as a flat `scopeId` property (a nested wrapper object would cost an allocation per node). The `nodePathMap` WeakMap ties AST nodes to their `NodePath`; during traversal a `NodePath` is only materialized when a selector actually matches. Do not mutate node identity or add per-node state — this silently breaks memoization and binding lookups.
 
 **Performance (large/minified files):**
+
 - Use `multiQuery` instead of repeated `query` calls — the traverser is designed for a single pass over multiple queries.
 - Prefer child selectors (`/Type`) over descendant (`//Type`) when the depth is known.
 - Avoid `../` (parent) filters in hot paths — they cause extra traversal and defeat memoization.

@@ -1,6 +1,6 @@
 {
-	"compilerOptions": {
-		"strict": true,
+  "compilerOptions": {
+    "strict": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true,
@@ -15,7 +15,7 @@
     "moduleResolution": "NodeNext",
     "rootDir": ".",
     "ignoreDeprecations": "6.0"
-	},
-	"include": ["src/**/*.ts"],
-	"exclude": ["node_modules", "**/__tests__/*"]
+  },
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules", "**/__tests__/*"]
 }

@@ -40,7 +40,6 @@ If you edit TypeScript sources, run `npm run build` (or `npm run watch` during d
 ## Small, concrete examples for the agent
 
 - To add a helper function to the query language (example: `/fn:uppercase(selector)`):
-
   1. Add the implementation to the `functions` map in `src/index.ts` (see `join`, `concat`, `first`, `nthchild`).
   2. Add the function name to `AvailableFunction` typing in `parseQuery.ts` if needed (or rely on the runtime `isAvailableFunction`).
   3. Update tests in `tests/` and run `npm run test`.

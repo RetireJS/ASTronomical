@@ -148,7 +148,7 @@ function main() {
       f.name.slice(0, 58).padEnd(60),
       fmt(f.size).padStart(10),
       (parseMs.toFixed(1) + "ms").padStart(9),
-      (queryMs.toFixed(1) + "ms").padStart(9)
+      (queryMs.toFixed(1) + "ms").padStart(9),
     );
   }
 
@@ -157,11 +157,11 @@ function main() {
     "TOTAL".padEnd(60),
     fmt(totalBytes).padStart(10),
     (totalParse.toFixed(1) + "ms").padStart(9),
-    (totalQuery.toFixed(1) + "ms").padStart(9)
+    (totalQuery.toFixed(1) + "ms").padStart(9),
   );
   console.log(
     `\nQuery throughput: ${(totalBytes / 1024 / 1024 / (totalQuery / 1000)).toFixed(2)} MB/s` +
-      `   (query-only, excludes parse)`
+      `   (query-only, excludes parse)`,
   );
 }
 

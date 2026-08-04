@@ -1,11 +1,12 @@
 {
   "name": "astronomical",
-  "version": "3.0.7",
+  "version": "3.1.0",
   "type": "commonjs",
   "description": "offers a way to query a Javascript AST to find specific patterns using a syntax somewhat similar to XPath.",
   "sideEffects": false,
   "scripts": {
     "lint": "eslint . --fix",
+    "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "build": "tsup",
     "watch": "tsup --watch",

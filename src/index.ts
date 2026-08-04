@@ -1,21 +1,39 @@
 import { FunctionCall, NodeType, parse, QNode } from "./parseQuery";
 import { parse as parseJS } from "meriyah";
-import { isNodePath, VISITOR_KEYS, isAssignmentExpression, isBinding, isExportSpecifier, isFunctionDeclaration, isFunctionExpression, isIdentifier, isMemberExpression, isNode, isPrimitive, isScopable, isScope, isUpdateExpression, isVariableDeclaration, isVariableDeclarator } from "./nodeutils";
+import {
+  isNodePath,
+  VISITOR_KEYS,
+  isAssignmentExpression,
+  isBinding,
+  isExportSpecifier,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isIdentifier,
+  isMemberExpression,
+  isNode,
+  isPrimitive,
+  isScopable,
+  isScope,
+  isUpdateExpression,
+  isVariableDeclaration,
+  isVariableDeclarator,
+} from "./nodeutils";
 import { ESTree } from "meriyah";
 import { isDefined, toArray } from "./utils";
 
-
 const debugLogEnabled = false;
 
-const log = debugLogEnabled ? {
-  debug: (...args: unknown[]) => {
-    console.debug(...args);
-  }
-} : undefined;
+const log = debugLogEnabled
+  ? {
+      debug: (...args: unknown[]) => {
+        console.debug(...args);
+      },
+    }
+  : undefined;
 
 export const functions = {
-  "join": {
-    fn: (result: Result[][]): Result[] =>{
+  join: {
+    fn: (result: Result[][]): Result[] => {
       if (result.length != 2) throw new Error("Invalid number of arugments for join");
       const [values, separators] = result;
       if (separators.length != 1) throw new Error("Invalid number of separators for join");
@@ -23,9 +41,9 @@ export const functions = {
       if (typeof separator != "string") throw new Error("Separator must be a string");
       if (values.length == 0) return [];
       return [values.join(separator as string)];
-    }
+    },
   },
-  "concat": {
+  concat: {
     fn: (result: Result[][]): Result[] => {
       // Optimize: combine empty check with manual flattening
       const flattened: Result[] = [];
@@ -36,46 +54,48 @@ export const functions = {
         }
       }
       return [flattened.join("")];
-    }
+    },
   },
-  "first": {
+  first: {
     fn: (result: Result[][]): Result[] => {
       if (result.length != 1) throw new Error("Invalid number of arugments for first");
       if (result[0].length == 0) return [];
       return [result[0][0]];
-    }
+    },
   },
-  "nthchild" : {
+  nthchild: {
     fn: (result: Result[][]): Result[] => {
       if (result.length != 2) throw new Error("Invalid number of arguments for nthchild");
       if (result[1].length != 1) throw new Error("Invalid number of arguments for nthchild");
       const x = result[1][0];
       const number = typeof x == "number" ? x : parseInt(x as string);
       return [result[0][number]];
-    }
-  }
-
-}
+    },
+  },
+};
 const functionNames = new Set(Object.keys(functions));
 export type AvailableFunction = keyof typeof functions;
-export function isAvailableFunction(name: string) : name is AvailableFunction {
+export function isAvailableFunction(name: string): name is AvailableFunction {
   return functionNames.has(name);
 }
-
 
 export type PrimitiveValue = string | number | boolean;
 
 type Result = ASTNode | PrimitiveValue;
 
-
 type FNode = {
-  node: QNode,
-  result: Array<Result>,
+  node: QNode;
+  result: Array<Result>;
   // Insertion order among active descendant selectors. Assigned when a
   // descendant FNode becomes active so that, when several descendant selectors
   // match the same node, we can dispatch them in the exact depth-major order the
   // old full-scan used (keeps result ordering stable).
-  seq?: number
+  seq?: number;
+  // Depth at which this descendant selector was activated (the depth of the
+  // ancestor node whose match triggered it). Combined with node.minDepth /
+  // node.maxDepth to bound //{min,max} selectors: a candidate at `depth`
+  // is `depth - baseDepth` steps away from the activating ancestor.
+  baseDepth?: number;
 };
 
 type State = {
@@ -96,66 +116,73 @@ type State = {
   // subtree; only the lookup is faster.
   descendantByType: Map<string, FNode[]>;
   descendantOther: FNode[]; // wildcard (//*) and attribute selectors: checked at every node
-  descendantAttr: FNode[];  // attribute descendant selectors: used by the exit primitive pass
+  descendantAttr: FNode[]; // attribute descendant selectors: used by the exit primitive pass
   descendantActiveCount: number;
   seqCounter: number;
-}
+};
 type FilterCondition = {
   type: typeof NodeType.AND | typeof NodeType.OR | typeof NodeType.EQUALS;
   left: FilterNode;
   right: FilterNode;
-}
-type FilterNode = (FilterCondition | FNode);
+};
+type FilterNode = FilterCondition | FNode;
 
 type FilterResult = {
   qNode: QNode;
   filter: FilterNode;
   node: ASTNode;
   result: Array<Result>;
-}
+};
 type FunctionCallResult = {
   node: QNode;
   functionCall: FunctionCall;
   parameters: (FNode | FunctionCallResult)[];
   result: Array<Result>;
-}
+};
 
 function breadCrumb(path: NodePath) {
   if (!debugLogEnabled) return "";
-  return { //Using the toString trick here to avoid calculating the breadcrumb if debug logging is off
-    valueOf() : string {
+  return {
+    //Using the toString trick here to avoid calculating the breadcrumb if debug logging is off
+    valueOf(): string {
       if (path.parentPath == undefined) return "@" + path.node.type;
-      return breadCrumb(path.parentPath) + "." + (path.parentKey == path.key ? path.key : path.parentKey + "[" + path.key + "]") + "@" + path.node.type;
-    }
-  }
+      return (
+        breadCrumb(path.parentPath) +
+        "." +
+        (path.parentKey == path.key ? path.key : path.parentKey + "[" + path.key + "]") +
+        "@" +
+        path.node.type
+      );
+    },
+  };
 }
 
 function createQuerier() {
-
   const traverser = createTraverser();
-  const { getChildren, getPrimitiveChildren, getPrimitiveChildrenOrNodePaths, getBinding, createNodePath, traverse } = traverser;
+  const { getChildren, getPrimitiveChildren, getPrimitiveChildrenOrNodePaths, getBinding, createNodePath, traverse } =
+    traverser;
 
-  function createFilter(filter: QNode, filterResult: Array<Result>) : FilterNode {
+  function createFilter(filter: QNode, filterResult: Array<Result>): FilterNode {
     if (filter.type == NodeType.AND || filter.type == NodeType.OR || filter.type == NodeType.EQUALS) {
       return {
         type: filter.type,
         left: createFilter(filter.left, []),
-        right: createFilter(filter.right, [])
+        right: createFilter(filter.right, []),
       };
     } else if (filter.type == NodeType.LITERAL) {
-      const r = [ filter.value ];
+      const r = [filter.value];
       return {
         node: filter,
-        result: r
+        result: r,
       };
     }
     return createFNode(filter, filterResult);
   }
 
-  function createFNode(token: QNode, result: Array<Result>) : FNode {
+  function createFNode(token: QNode, result: Array<Result>): FNode {
     return {
       node: token,
-      result: result
+      result: result,
     };
   }
 
@@ -165,6 +192,7 @@ function createQuerier() {
   function activateDescendant(fnode: FNode, state: State) {
     state.descendant[state.depth + 1].push(fnode);
     fnode.seq = state.seqCounter++;
+    fnode.baseDepth = state.depth;
     const value = fnode.node.value;
     if (fnode.node.attribute) {
       // Attribute selector (//:name): matches on key, so must be tried on every
@@ -205,14 +233,17 @@ function createQuerier() {
     state.descendantActiveCount--;
   }
 
-  function addFilterChildrenToState(filter: FilterNode, state: State) {    
-    if ("type" in filter && (filter.type == NodeType.AND || filter.type == NodeType.OR || filter.type == NodeType.EQUALS)) {
+  function addFilterChildrenToState(filter: FilterNode, state: State) {
+    if (
+      "type" in filter &&
+      (filter.type == NodeType.AND || filter.type == NodeType.OR || filter.type == NodeType.EQUALS)
+    ) {
       addFilterChildrenToState(filter.left, state);
       addFilterChildrenToState(filter.right, state);
     } else if ("node" in filter) {
       if (filter.node.type == NodeType.CHILD) {
         log?.debug("ADDING FILTER CHILD", filter.node);
-        state.child[state.depth+1].push(filter);
+        state.child[state.depth + 1].push(filter);
       }
       if (filter.node.type == NodeType.DESCENDANT) {
         log?.debug("ADDING FILTER DESCENDANT", filter.node);
@@ -221,22 +252,40 @@ function createQuerier() {
     }
   }
 
-  function createFNodeAndAddToState(token: QNode, result: Array<Result>, state: State) : FNode {
+  function createFNodeAndAddToState(token: QNode, result: Array<Result>, state: State): FNode {
     log?.debug("ADDING FNODE", token);
     const fnode = createFNode(token, result);
     if (token.type == NodeType.CHILD) {
-      state.child[state.depth+1].push(fnode);
+      state.child[state.depth + 1].push(fnode);
     } else if (token.type == NodeType.DESCENDANT) {
       activateDescendant(fnode, state);
     }
     return fnode;
   }
 
+  // Bounds a //{min,max} descendant selector to the right number of steps
+  // below the ancestor that activated it. Plain "//" selectors carry no
+  // minDepth/maxDepth, so this is a no-op for them.
+  function descendantInDepthRange(fnode: FNode, depth: number): boolean {
+    const min = fnode.node.minDepth;
+    const max = fnode.node.maxDepth;
+    if (min == undefined && max == undefined) return true;
+    const steps = depth - fnode.baseDepth!;
+    if (min != undefined && steps < min) return false;
+    if (max != undefined && steps > max) return false;
+    return true;
+  }
+
   // Matching needs only the node's type and its position keys, all available
   // without materializing a NodePath. Loose equality on `key` is intentional:
   // array indices are kept as numbers in the traversal frames while query
   // values are strings.
-  function isMatch(fnode: FNode, node: ASTNode, key: string | number | undefined, parentKey: string | undefined) : boolean {
+  function isMatch(
+    fnode: FNode,
+    node: ASTNode,
+    key: string | number | undefined,
+    parentKey: string | undefined,
+  ): boolean {
     if (fnode.node.attribute) {
       return fnode.node.value == parentKey || fnode.node.value == key;
     }
@@ -272,7 +321,7 @@ function createQuerier() {
           const fr = addFunction(fnode, child, path, state);
           state.functionCalls[state.depth].push(fr);
         } else {
-          createFNodeAndAddToState(child, filteredResult, state); 
+          createFNodeAndAddToState(child, filteredResult, state);
         }
       }
     } else {
@@ -281,13 +330,18 @@ function createQuerier() {
         const fr = addFunction(fnode, child, path, state);
         state.functionCalls[state.depth].push(fr);
       } else if (child && !fnode.node.binding && !fnode.node.resolve) {
-        createFNodeAndAddToState(child, fnode.result, state); 
-      }  
+        createFNodeAndAddToState(child, fnode.result, state);
+      }
     }
   }
 
   function addFunction(rootNode: FNode, functionCall: FunctionCall, path: NodePath, state: State): FunctionCallResult {
-    const functionNode: FunctionCallResult = { node: rootNode.node, functionCall: functionCall, parameters: [], result: [] };
+    const functionNode: FunctionCallResult = {
+      node: rootNode.node,
+      functionCall: functionCall,
+      parameters: [],
+      result: [],
+    };
     for (const param of functionCall.parameters) {
       if (param.type == NodeType.LITERAL) {
         functionNode.parameters.push({ node: param, result: [param.value] });
@@ -302,9 +356,9 @@ function createQuerier() {
     return functionNode;
   }
 
-
-  function addPrimitiveAttributeIfMatch(fnode: FNode, node: ASTNode) {
+  function addPrimitiveAttributeIfMatch(fnode: FNode, node: ASTNode, depth: number) {
     if (!fnode.node.attribute || fnode.node.value == undefined) return;
+    if (!descendantInDepthRange(fnode, depth)) return;
     if (fnode.node.child || fnode.node.filter) return;
     if (!Object.hasOwn(node, fnode.node.value)) return;
     const nodes = getPrimitiveChildren(fnode.node.value, node);
@@ -313,7 +367,7 @@ function createQuerier() {
     fnode.result.push(...nodes);
   }
 
-  function evaluateFilter(filter: FilterNode, path: NodePath) : Result[] {
+  function evaluateFilter(filter: FilterNode, path: NodePath): Result[] {
     log?.debug("EVALUATING FILTER", filter, breadCrumb(path));
     if ("type" in filter) {
       if (filter.type == NodeType.AND) {
@@ -365,8 +419,7 @@ function createQuerier() {
     return filter.result;
   }
 
-
-  function resolveBinding(path: NodePath) : NodePath | undefined {
+  function resolveBinding(path: NodePath): NodePath | undefined {
     if (!isIdentifier(path.node)) return undefined;
     log?.debug("RESOLVING BINDING FOR ", path.node);
     const name = path.node.name;
@@ -378,10 +431,10 @@ function createQuerier() {
     return binding.path;
   }
 
-  function resolveFilterWithParent(node: QNode, path: NodePath) : Result[] {
+  function resolveFilterWithParent(node: QNode, path: NodePath): Result[] {
     let startNode: QNode = node;
     let startPath = path;
-    while(startNode.type == NodeType.PARENT) {
+    while (startNode.type == NodeType.PARENT) {
       if (!startNode.child) throw new Error("Parent filter must have child");
       if (!startPath.parentPath) return [];
       log?.debug("STEP OUT", startNode, breadCrumb(startPath));
@@ -390,19 +443,19 @@ function createQuerier() {
     }
     return resolveDirectly(startNode, startPath);
   }
-  
+
   let subQueryCounter = 0;
   const memo = new Map<QNode, Map<NodePath | PrimitiveValue, Result[]>>();
 
-  function resolveDirectly(node: QNode, path: NodePath) : Result[] {
+  function resolveDirectly(node: QNode, path: NodePath): Result[] {
     let startNode: QNode = node;
     const startPath = path;
     let paths: Array<PrimitiveValue | NodePath> = [startPath];
-    while(startNode.attribute && startNode.type == NodeType.CHILD) {
+    while (startNode.attribute && startNode.type == NodeType.CHILD) {
       const lookup = startNode.value;
       if (!lookup) throw new Error("Selector must have a value");
       //log?.debug("STEP IN ", lookup, paths.map(p => breadCrumb(p)));
-      
+
       // Optimize: avoid filter().map().flat() chain - use single loop
       const nodes: Array<PrimitiveValue | NodePath> = [];
       for (let i = 0; i < paths.length; i++) {
@@ -445,7 +498,7 @@ function createQuerier() {
         for (let i = 0; i < paths.length; i++) {
           const p = paths[i];
           if (!isNodePath(p)) continue;
-          if (travHandle({subquery: filter}, p).subquery.length > 0) {
+          if (travHandle({ subquery: filter }, p).subquery.length > 0) {
             filtered.push(p);
           }
         }
@@ -532,11 +585,11 @@ function createQuerier() {
         } else {
           fnode.result.push(binding.node);
         }
-      } 
+      }
     } else if (!fnode.node.child) {
       fnode.result.push(path.node);
     } else if (fnode.node.child.type == NodeType.FUNCTION) {
-      const functionCallResult = state.functionCalls[state.depth].find(f => f.node == fnode.node);
+      const functionCallResult = state.functionCalls[state.depth].find((f) => f.node == fnode.node);
       if (!functionCallResult) throw new Error("Did not find expected function call for " + fnode.node.child.function);
       resolveFunctionCalls(fnode, functionCallResult, path, state);
     } else if (matchingFilters != undefined) {
@@ -557,10 +610,9 @@ function createQuerier() {
         if (attrName) {
           const attrValue = (path.node as unknown as Record<string, unknown>)[attrName];
           // Check if the attribute value would NOT be traversed normally (i.e., not an AST node)
-          const isASTNode = (v: unknown): boolean => 
-            typeof v === 'object' && v !== null && 'type' in v;
-          const wouldBeTraversed = isASTNode(attrValue) || 
-            (Array.isArray(attrValue) && attrValue.length > 0 && isASTNode(attrValue[0]));
+          const isASTNode = (v: unknown): boolean => typeof v === "object" && v !== null && "type" in v;
+          const wouldBeTraversed =
+            isASTNode(attrValue) || (Array.isArray(attrValue) && attrValue.length > 0 && isASTNode(attrValue[0]));
           if (!wouldBeTraversed) {
             const result = resolveDirectly(fnode.node.child, path);
             for (let i = 0; i < result.length; i++) {
@@ -590,18 +642,18 @@ function createQuerier() {
     }
   }
 
-  function travHandle<T extends Record<string, QNode>>(queries: T, root: NodePath) : Record<keyof T, Result[]> {
+  function travHandle<T extends Record<string, QNode>>(queries: T, root: NodePath): Record<keyof T, Result[]> {
     // Optimize: create results object directly instead of Object.fromEntries + map
     const results = {} as Record<keyof T, Result[]>;
     const queryKeys = Object.keys(queries);
     for (let i = 0; i < queryKeys.length; i++) {
       results[queryKeys[i] as keyof T] = [];
     }
-    
+
     const state: State = {
       depth: 0,
-      child: [[],[]],
-      descendant: [[],[]],
+      child: [[], []],
+      descendant: [[], []],
       filtersMap: [undefined, undefined],
       matches: [[]],
       functionCalls: [[]],
@@ -609,7 +661,7 @@ function createQuerier() {
       descendantOther: [],
       descendantAttr: [],
       descendantActiveCount: 0,
-      seqCounter: 0
+      seqCounter: 0,
     };
 
     for (const [name, node] of Object.entries(queries)) {
@@ -617,122 +669,128 @@ function createQuerier() {
     }
 
     // Optimize: replace forEach with for loop
-    const childAtDepth = state.child[state.depth+1];
+    const childAtDepth = state.child[state.depth + 1];
     for (let i = 0; i < childAtDepth.length; i++) {
-      addPrimitiveAttributeIfMatch(childAtDepth[i], root.node);
+      addPrimitiveAttributeIfMatch(childAtDepth[i], root.node, state.depth);
     }
     // Only attribute descendant selectors do anything in the primitive pass.
     for (let i = 0; i < state.descendantAttr.length; i++) {
-      addPrimitiveAttributeIfMatch(state.descendantAttr[i], root.node);
+      addPrimitiveAttributeIfMatch(state.descendantAttr[i], root.node, state.depth);
     }
 
-    traverse(root.node, {
-      enter(node, key, parentKey, materialize, state) {
-        state.depth++;
-        state.child.push([]);
-        state.descendant.push([]);
-        state.filtersMap.push(undefined);
-        state.matches.push([]);
-        state.functionCalls.push([]);
-        const depth = state.depth;
-        // Materialized lazily on the first match at this node; most nodes
-        // match nothing and never pay for a NodePath.
-        let path: NodePath | undefined;
-        const childAtDepth = state.child[depth];
-        for (let i = 0; i < childAtDepth.length; i++) {
-          const fnode = childAtDepth[i];
-          if (isMatch(fnode, node, key, parentKey)) {
-            addMatch(fnode, path ?? (path = materialize(depth)), state);
-          }
-        }
-        // Descendant selectors active for this node: only those targeting this
-        // node's type (O(1) lookup) plus the always-checked wildcard/attribute
-        // selectors. Each bucket is already in activation (seq) order, so when a
-        // single source applies no sort is needed; only when both contribute do
-        // we merge by seq to reproduce the old depth-major ordering. Lengths are
-        // snapshotted so selectors this node activates for its children are not
-        // matched against the node itself.
-        const bucket = state.descendantByType.get(node.type);
-        const other = state.descendantOther;
-        const bucketLen = bucket ? bucket.length : 0;
-        const otherLen = other.length;
-        if (otherLen == 0) {
-          // Bucket entries are keyed on node type, so the match is guaranteed.
-          for (let i = 0; i < bucketLen; i++) {
-            addMatch(bucket![i], path ?? (path = materialize(depth)), state);
-          }
-        } else if (bucketLen == 0) {
-          for (let i = 0; i < otherLen; i++) {
-            const fnode = other[i];
+    traverse(
+      root.node,
+      {
+        enter(node, key, parentKey, materialize, state) {
+          state.depth++;
+          state.child.push([]);
+          state.descendant.push([]);
+          state.filtersMap.push(undefined);
+          state.matches.push([]);
+          state.functionCalls.push([]);
+          const depth = state.depth;
+          // Materialized lazily on the first match at this node; most nodes
+          // match nothing and never pay for a NodePath.
+          let path: NodePath | undefined;
+          const childAtDepth = state.child[depth];
+          for (let i = 0; i < childAtDepth.length; i++) {
+            const fnode = childAtDepth[i];
             if (isMatch(fnode, node, key, parentKey)) {
               addMatch(fnode, path ?? (path = materialize(depth)), state);
             }
           }
-        } else {
-          const cands: FNode[] = [];
-          for (let i = 0; i < bucketLen; i++) cands.push(bucket![i]);
-          for (let i = 0; i < otherLen; i++) cands.push(other[i]);
-          cands.sort((a, b) => a.seq! - b.seq!);
-          for (let i = 0; i < cands.length; i++) {
-            const fnode = cands[i];
-            if (isMatch(fnode, node, key, parentKey)) {
-              addMatch(fnode, path ?? (path = materialize(depth)), state);
+          // Descendant selectors active for this node: only those targeting this
+          // node's type (O(1) lookup) plus the always-checked wildcard/attribute
+          // selectors. Each bucket is already in activation (seq) order, so when a
+          // single source applies no sort is needed; only when both contribute do
+          // we merge by seq to reproduce the old depth-major ordering. Lengths are
+          // snapshotted so selectors this node activates for its children are not
+          // matched against the node itself.
+          const bucket = state.descendantByType.get(node.type);
+          const other = state.descendantOther;
+          const bucketLen = bucket ? bucket.length : 0;
+          const otherLen = other.length;
+          if (otherLen == 0) {
+            // Bucket entries are keyed on node type, so the match is guaranteed.
+            for (let i = 0; i < bucketLen; i++) {
+              const fnode = bucket![i];
+              if (descendantInDepthRange(fnode, depth)) {
+                addMatch(fnode, path ?? (path = materialize(depth)), state);
+              }
+            }
+          } else if (bucketLen == 0) {
+            for (let i = 0; i < otherLen; i++) {
+              const fnode = other[i];
+              if (isMatch(fnode, node, key, parentKey) && descendantInDepthRange(fnode, depth)) {
+                addMatch(fnode, path ?? (path = materialize(depth)), state);
+              }
+            }
+          } else {
+            const cands: FNode[] = [];
+            for (let i = 0; i < bucketLen; i++) cands.push(bucket![i]);
+            for (let i = 0; i < otherLen; i++) cands.push(other[i]);
+            cands.sort((a, b) => a.seq! - b.seq!);
+            for (let i = 0; i < cands.length; i++) {
+              const fnode = cands[i];
+              if (isMatch(fnode, node, key, parentKey) && descendantInDepthRange(fnode, depth)) {
+                addMatch(fnode, path ?? (path = materialize(depth)), state);
+              }
             }
           }
-        }
+        },
+        exit(node, state) {
+          // Check for attributes as not all attributes are visited
+          // Optimize: replace forEach with for loop
+          const childAtDepthPlusOne = state.child[state.depth + 1];
+          for (let i = 0; i < childAtDepthPlusOne.length; i++) {
+            addPrimitiveAttributeIfMatch(childAtDepthPlusOne[i], node, state.depth);
+          }
+          // Equivalent to scanning every active descendant selector, but only
+          // attribute selectors do any work here. descendantAttr is in activation
+          // (depth-major) order, matching the old scan order.
+          for (let i = 0; i < state.descendantAttr.length; i++) {
+            addPrimitiveAttributeIfMatch(state.descendantAttr[i], node, state.depth);
+          }
+          const matchesAtDepth = state.matches[state.depth];
+          for (let i = 0; i < matchesAtDepth.length; i++) {
+            addResultIfTokenMatch(matchesAtDepth[i][0], matchesAtDepth[i][1], state);
+          }
+          // Deactivate descendant selectors this node added for its subtree before
+          // unwinding the per-depth stack, keeping the type index in lockstep.
+          const leavingDescendants = state.descendant[state.descendant.length - 1];
+          for (let i = 0; i < leavingDescendants.length; i++) {
+            deactivateDescendant(leavingDescendants[i], state);
+          }
+          state.depth--;
+          state.child.pop();
+          state.descendant.pop();
+          state.filtersMap.pop();
+          state.matches.pop();
+          state.functionCalls.pop();
+        },
       },
-      exit(node, state) {
-        // Check for attributes as not all attributes are visited
-        // Optimize: replace forEach with for loop
-        const childAtDepthPlusOne = state.child[state.depth + 1];
-        for (let i = 0; i < childAtDepthPlusOne.length; i++) {
-          addPrimitiveAttributeIfMatch(childAtDepthPlusOne[i], node);
-        }
-        // Equivalent to scanning every active descendant selector, but only
-        // attribute selectors do any work here. descendantAttr is in activation
-        // (depth-major) order, matching the old scan order.
-        for (let i = 0; i < state.descendantAttr.length; i++) {
-          addPrimitiveAttributeIfMatch(state.descendantAttr[i], node);
-        }
-        const matchesAtDepth = state.matches[state.depth];
-        for (let i = 0; i < matchesAtDepth.length; i++) {
-          addResultIfTokenMatch(matchesAtDepth[i][0], matchesAtDepth[i][1], state);
-        }
-        // Deactivate descendant selectors this node added for its subtree before
-        // unwinding the per-depth stack, keeping the type index in lockstep.
-        const leavingDescendants = state.descendant[state.descendant.length - 1];
-        for (let i = 0; i < leavingDescendants.length; i++) {
-          deactivateDescendant(leavingDescendants[i], state);
-        }
-        state.depth--;
-        state.child.pop();
-        state.descendant.pop();
-        state.filtersMap.pop();
-        state.matches.pop();
-        state.functionCalls.pop();
-      }
-    }, root.scopeId, state, root);
+      root.scopeId,
+      state,
+      root,
+    );
 
     return results;
   }
 
-  function beginHandle<T extends Record<string, QNode>>(queries: T, path: ASTNode) : Record<keyof T, Result[]> {
+  function beginHandle<T extends Record<string, QNode>>(queries: T, path: ASTNode): Record<keyof T, Result[]> {
     const rootPath: NodePath = createNodePath(path, undefined, undefined, undefined, undefined);
     const r = travHandle(queries, rootPath);
     memo.clear();
     return r;
   }
   return {
-    beginHandle
-  }
+    beginHandle,
+  };
 }
-
-
-
 
 const defaultKey = "__default__";
 
-export function query(code: string | ASTNode, query: string, returnAST?: boolean) : Result[] & { __AST?: ASTNode } {
+export function query(code: string | ASTNode, query: string, returnAST?: boolean): Result[] & { __AST?: ASTNode } {
   const result = multiQuery(code, { [defaultKey]: query }, returnAST);
   if (returnAST) {
     const r = result[defaultKey] as Result[] & { __AST?: ASTNode };
@@ -742,7 +800,11 @@ export function query(code: string | ASTNode, query: string, returnAST?: boolean
   return result[defaultKey];
 }
 
-export function multiQuery<T extends Record<string, string>>(code: string | ASTNode, namedQueries: T, returnAST?: boolean) : Record<keyof T, Result[]> & { __AST?: ASTNode } {
+export function multiQuery<T extends Record<string, string>>(
+  code: string | ASTNode,
+  namedQueries: T,
+  returnAST?: boolean,
+): Record<keyof T, Result[]> & { __AST?: ASTNode } {
   const start = Date.now();
   const ast = typeof code == "string" ? parseSource(code) : code;
   if (ast == null) throw new Error("Could not pase code");
@@ -762,36 +824,33 @@ export function multiQuery<T extends Record<string, string>>(code: string | ASTN
   return result;
 }
 
-export function parseSource(source: string, optimize: boolean = true) : ASTNode {
-  const parsingOptions = optimize ? {loc: false, ranges: false } : {loc: true, ranges: true };
+export function parseSource(source: string, optimize: boolean = true): ASTNode {
+  const parsingOptions = optimize ? { loc: false, ranges: false } : { loc: true, ranges: true };
   const base = { next: true, validateRegex: false, ...parsingOptions };
   try {
-    return parseJS(source, { ...base, sourceType: 'module' });
+    return parseJS(source, { ...base, sourceType: "module" });
   } catch {
     try {
-      return parseJS(source, { ...base, sourceType: 'script', webcompat: true });
+      return parseJS(source, { ...base, sourceType: "script", webcompat: true });
     } catch {
       try {
-        return parseJS(source, { ...base, sourceType: 'module', jsx: true });
+        return parseJS(source, { ...base, sourceType: "module", jsx: true });
       } catch {
-        return parseJS(source, { ...base, sourceType: 'script', webcompat: true, jsx: true });
+        return parseJS(source, { ...base, sourceType: "script", webcompat: true, jsx: true });
       }
     }
   }
 }
 
-
-
 export type Binding = {
   path: NodePath;
-}
+};
 
 export type Scope = {
   bindings: Record<string, Binding>;
   parentScopeId?: number;
   id: number;
 };
-
 
 export type ASTNode = ESTree.Node & {
   // Internal: scope id assigned during binding registration. Stored as a flat
@@ -812,15 +871,21 @@ export type NodePath = {
 // created on demand via `materialize(depth)` (memoized per depth by the
 // traversal), so nodes that match nothing never allocate one.
 type Visitor<T> = {
-  enter: (node: ASTNode, key: string | number | undefined, parentKey: string | undefined, materialize: (depth: number) => NodePath, state: T) => void;
+  enter: (
+    node: ASTNode,
+    key: string | number | undefined,
+    parentKey: string | undefined,
+    materialize: (depth: number) => NodePath,
+    state: T,
+  ) => void;
   exit: (node: ASTNode, state: T) => void;
-}
+};
 
 export default function createTraverser() {
   let scopeIdCounter = 0;
-  const scopes = new Map<number, Scope | number>(); 
+  const scopes = new Map<number, Scope | number>();
   let removedScopes = 0;
-  const nodePathsCreated: Record<string, number> = {}
+  const nodePathsCreated: Record<string, number> = {};
 
   function createScope(parentScopeId?: number): number {
     const id = scopeIdCounter++;
@@ -832,7 +897,7 @@ export default function createTraverser() {
 
   function getBinding(scopeId: number, name: string): Binding | undefined {
     let currentScope = scopes.get(scopeId);
-  
+
     while (currentScope !== undefined) {
       if (typeof currentScope !== "number") {
         // Full scope: Check for binding
@@ -848,21 +913,19 @@ export default function createTraverser() {
         currentScope = scopes.get(currentScope);
       }
     }
-  
+
     return undefined; // Binding not found
   }
-  
-
 
   function setBinding(scopeId: number, name: string, binding: Binding) {
     let scope = scopes.get(scopeId);
-  
+
     if (typeof scope === "number" || scope === undefined) {
       // Upgrade the lightweight scope to a full scope
       scope = { bindings: {}, id: scopeId, parentScopeId: scope };
       scopes.set(scopeId, scope);
     }
-  
+
     if (scope && typeof scope !== "number") {
       scope.bindings[name] = binding;
     }
@@ -870,23 +933,23 @@ export default function createTraverser() {
 
   let pathsCreated = 0;
 
-  function getChildren(key: string, path: NodePath) : NodePath[] {
-      if (key in path.node) {
-        const r = (path.node as unknown as Record<string, unknown>)[key];
-        if (Array.isArray(r)) {
-          const len = r.length;
-          const result = new Array(len);
-          for (let i = 0; i < len; i++) {
-            result[i] = createNodePath(r[i], i, key, path.scopeId, path.functionScopeId, path);
-          }
-          return result;
-        } else if (r != undefined) {
-          return [createNodePath(r as ASTNode, key, key, path.scopeId, path.functionScopeId, path)];
+  function getChildren(key: string, path: NodePath): NodePath[] {
+    if (key in path.node) {
+      const r = (path.node as unknown as Record<string, unknown>)[key];
+      if (Array.isArray(r)) {
+        const len = r.length;
+        const result = new Array(len);
+        for (let i = 0; i < len; i++) {
+          result[i] = createNodePath(r[i], i, key, path.scopeId, path.functionScopeId, path);
         }
+        return result;
+      } else if (r != undefined) {
+        return [createNodePath(r as ASTNode, key, key, path.scopeId, path.functionScopeId, path)];
       }
-      return [];
+    }
+    return [];
   }
-  function getPrimitiveChildren(key: string, node: ASTNode) : PrimitiveValue[] {
+  function getPrimitiveChildren(key: string, node: ASTNode): PrimitiveValue[] {
     if (key in node) {
       const r = (node as unknown as Record<string, unknown>)[key];
       const arr = toArray(r);
@@ -902,7 +965,7 @@ export default function createTraverser() {
     }
     return [];
   }
-  function getPrimitiveChildrenOrNodePaths(key: string, path: NodePath) : Array<PrimitiveValue | NodePath> {
+  function getPrimitiveChildrenOrNodePaths(key: string, path: NodePath): Array<PrimitiveValue | NodePath> {
     if (key in path.node) {
       const r = (path.node as unknown as Record<string, unknown>)[key];
       if (Array.isArray(r)) {
@@ -914,30 +977,34 @@ export default function createTraverser() {
         }
         return result;
       } else if (r != undefined) {
-        return [
-          isPrimitive(r) ? r : 
-          createNodePath(r as ASTNode, key, key, path.scopeId, path.functionScopeId, path)
-        ];
+        return [isPrimitive(r) ? r : createNodePath(r as ASTNode, key, key, path.scopeId, path.functionScopeId, path)];
       }
     }
     return [];
   }
   const nodePathMap = new WeakMap<ASTNode, NodePath>();
 
-  function createNodePath(node: ASTNode, key: string | undefined | number, parentKey: string | undefined, scopeId: number | undefined, functionScopeId: number | undefined, nodePath?: NodePath) : NodePath {
+  function createNodePath(
+    node: ASTNode,
+    key: string | undefined | number,
+    parentKey: string | undefined,
+    scopeId: number | undefined,
+    functionScopeId: number | undefined,
+    nodePath?: NodePath,
+  ): NodePath {
     const existing = nodePathMap.get(node);
     if (existing) {
       const path = existing;
       if (nodePath && isExportSpecifier(nodePath.node) && key == "exported" && path.key == "local") {
         //Special handling for "export { someName }" as id is both local and exported
-        path.key = "exported"; 
+        path.key = "exported";
         path.parentPath = nodePath;
         return path;
       }
-      if (key != undefined) path.key = typeof(key) == "number" ? key.toString() : key;
+      if (key != undefined) path.key = typeof key == "number" ? key.toString() : key;
       if (parentKey != undefined) path.parentKey = parentKey;
       if (nodePath != undefined) path.parentPath = nodePath;
-      
+
       return path;
     }
 
@@ -948,9 +1015,9 @@ export default function createTraverser() {
       scopeId: finalScope,
       functionScopeId: finalFScope,
       parentPath: nodePath,
-      key: typeof(key) == "number" ? key.toString() : key,
-      parentKey
-    }
+      key: typeof key == "number" ? key.toString() : key,
+      parentKey,
+    };
     if (isNode(node)) {
       nodePathMap.set(node, path);
     }
@@ -961,45 +1028,58 @@ export default function createTraverser() {
     return path;
   }
 
-
-
-
-  function registerBinding(stack: ASTNode[], scopeId: number, functionScopeId: number, key: string | number, parentKey: string) {
+  function registerBinding(
+    stack: ASTNode[],
+    scopeId: number,
+    functionScopeId: number,
+    key: string | number,
+    parentKey: string,
+  ) {
     //console.log("x registerBinding?", isIdentifier(node) ? node.name : node.type, parentNode.type, grandParentNode?.type, scopeId, isBinding(node, parentNode, grandParentNode));
     const node = stack[stack.length - 1];
     if (!isIdentifier(node)) return;
     const parentNode = stack[stack.length - 2];
-    if (isAssignmentExpression(parentNode) || isMemberExpression(parentNode) || isUpdateExpression(parentNode) || isExportSpecifier(parentNode)) return;
+    if (
+      isAssignmentExpression(parentNode) ||
+      isMemberExpression(parentNode) ||
+      isUpdateExpression(parentNode) ||
+      isExportSpecifier(parentNode)
+    )
+      return;
     const grandParentNode = stack[stack.length - 3];
     if (!isBinding(node, parentNode, grandParentNode)) return;
 
     if (key == "id" && !isVariableDeclarator(parentNode)) {
-      setBinding(functionScopeId, node.name, { path: createNodePath(node, undefined, undefined, scopeId, functionScopeId) });
+      setBinding(functionScopeId, node.name, {
+        path: createNodePath(node, undefined, undefined, scopeId, functionScopeId),
+      });
       return;
     }
     if (isVariableDeclarator(parentNode) && isVariableDeclaration(grandParentNode)) {
       if (grandParentNode.kind == "var") {
-        setBinding(functionScopeId, node.name, { path: createNodePath(parentNode, undefined, undefined, scopeId, functionScopeId) });
+        setBinding(functionScopeId, node.name, {
+          path: createNodePath(parentNode, undefined, undefined, scopeId, functionScopeId),
+        });
         return;
       } else {
-        setBinding(scopeId, node.name, { path: createNodePath(parentNode, undefined, undefined, scopeId, functionScopeId) }); 
+        setBinding(scopeId, node.name, {
+          path: createNodePath(parentNode, undefined, undefined, scopeId, functionScopeId),
+        });
         return;
       }
     }
-    
-    if (isScope(node, parentNode)) {  
+
+    if (isScope(node, parentNode)) {
       setBinding(scopeId, node.name, { path: createNodePath(node, key, parentKey, scopeId, functionScopeId) });
     } /*else {
       console.log(node.type, parentNode.type, grandParentNode?.type);
     }*/
   }
 
-
-
   let bindingNodesVisited = 0;
   function registerBindings(stack: ASTNode[], scopeId: number, functionScopeId: number) {
     const node = stack[stack.length - 1];
-    if (!isNode(node)) return
+    if (!isNode(node)) return;
     if (node.scopeId != undefined) return;
     node.scopeId = scopeId;
     if (debugLogEnabled) bindingNodesVisited++;
@@ -1019,7 +1099,10 @@ export default function createTraverser() {
         for (let i = 0; i < childNodes.length; i++) {
           const child = childNodes[i];
           if (!isDefined(child) || !isNode(child)) continue;
-          const f = key === "body" && (isFunctionDeclaration(node) || isFunctionExpression(node)) ? childScopeId : functionScopeId;
+          const f =
+            key === "body" && (isFunctionDeclaration(node) || isFunctionExpression(node))
+              ? childScopeId
+              : functionScopeId;
           stack.push(child);
           if (isIdentifier(child)) {
             registerBinding(stack, childScopeId, f, i, key);
@@ -1030,7 +1113,10 @@ export default function createTraverser() {
         }
       } else if (isNode(childNodes)) {
         const child = childNodes as ASTNode;
-        const f = key === "body" && (isFunctionDeclaration(node) || isFunctionExpression(node)) ? childScopeId : functionScopeId;
+        const f =
+          key === "body" && (isFunctionDeclaration(node) || isFunctionExpression(node))
+            ? childScopeId
+            : functionScopeId;
         stack.push(child);
         if (isIdentifier(child)) {
           registerBinding(stack, childScopeId, f, key, key);
@@ -1040,7 +1126,8 @@ export default function createTraverser() {
         stack.pop();
       }
     }
-    if (childScopeId != scopeId && typeof scopes.get(childScopeId) == "number") { // Scope has not been populated
+    if (childScopeId != scopeId && typeof scopes.get(childScopeId) == "number") {
+      // Scope has not been populated
       scopes.set(childScopeId, scopes.get(scopeId)!);
       removedScopes++;
     }
@@ -1048,11 +1135,7 @@ export default function createTraverser() {
 
   const sOut: number[] = [];
 
-  function traverse<T>(  node: ASTNode,
-    visitor: Visitor<T>,
-    scopeId: number | undefined,
-    state: T,
-    path?: NodePath) {
+  function traverse<T>(node: ASTNode, visitor: Visitor<T>, scopeId: number | undefined, state: T, path?: NodePath) {
     const rootPath = path ?? createNodePath(node, undefined, undefined, scopeId, scopeId);
     // Per-traversal frame stacks, indexed by depth and reused across siblings.
     // They carry everything needed to materialize a NodePath on demand, so a
@@ -1138,7 +1221,15 @@ export default function createTraverser() {
     traverseInner(node, 0);
 
     if (debugLogEnabled && !sOut.includes(scopeIdCounter)) {
-      log?.debug("Scopes created", scopeIdCounter, " Scopes removed", removedScopes, "Paths created", pathsCreated, bindingNodesVisited);
+      log?.debug(
+        "Scopes created",
+        scopeIdCounter,
+        " Scopes removed",
+        removedScopes,
+        "Paths created",
+        pathsCreated,
+        bindingNodesVisited,
+      );
       sOut.push(scopeIdCounter);
       const k = Object.fromEntries(Object.entries(nodePathsCreated).sort((a, b) => a[1] - b[1]));
       log?.debug("Node paths created", k);
@@ -1150,6 +1241,6 @@ export default function createTraverser() {
     getChildren,
     getPrimitiveChildren,
     getPrimitiveChildrenOrNodePaths,
-    getBinding
-  }
+    getBinding,
+  };
 }
